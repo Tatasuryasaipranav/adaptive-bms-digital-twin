@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EV Car Digital Twin Cockpit · Adaptive BMS</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="cockpit-shell">
+    <!-- Top Automotive Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">EV·DT</div>
+        <div>
+          <h1>Adaptive BMS Digital Twin Cockpit</h1>
+          <p class="subtitle">2.5 Ah Li-ion Cell Twin · 96S Pack Telemetry · CSE (AI &amp; ML)</p>
+        </div>
+      </div>
+
+      <nav class="mode-nav" id="modeNav" aria-label="Cockpit Modes">
+        <button class="mode-btn active" data-mode="drive">Drive &amp; Twin HUD</button>
+        <button class="mode-btn" data-mode="agents">5-Agent Pipeline</button>
+        <button class="mode-btn" data-mode="health">AI Health &amp; RUL</button>
+        <button class="mode-btn" data-mode="charging">Charging Bay</button>
+        <button class="mode-btn" data-mode="benchmarks">Validation</button>
+      </nav>
+
+      <div class="topbar-right">
+        <div class="seed-box">
+          <label for="globalSeed">Seed</label>
+          <input id="globalSeed" type="number" min="1" max="9999" value="42" />
+        </div>
+        <div class="status-pill nominal" id="globalStatusPill">
+          <span class="dot"></span>
+          <span id="globalStatusText">TWIN SYNCED</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- MODE 1: LIVE EV DRIVE & DIGITAL TWIN HUD -->
+    <section class="mode-panel active" id="panel-drive">
+      <div class="control-strip card">
+        <div class="ctrl-group">
+          <label for="faultSelect">Drive / Fault Scenario</label>
+          <select id="faultSelect">
+            <option value="none">Healthy Drive Cycle (No Fault)</option>
+            <option value="internal_short">Internal Short Circuit (20 Ω @ 1200 s)</option>
+            <option value="cooling_failure">Cooling Failure (80% hA Loss @ 1200 s)</option>
+            <option value="voltage_bias">Voltage Sensor Bias (+60 mV @ 1200 s)</option>
+          </select>
+        </div>
+        <div class="ctrl-group">
+          <label for="trueSocInput">True Start SOC: <span id="trueSocVal">90%</span></label>
+          <input id="trueSocInput" type="range" min="65" max="95" value="90" />
+        </div>
+        <div class="ctrl-group">
+          <label for="estSocInput">Estimator Start SOC: <span id="estSocVal">75%</span></label>
+          <input id="estSocInput" type="range" min="45" max="95" value="75" />
+        </div>
+        <div class="ctrl-group">
+          <label for="ambientInput">Ambient: <span id="ambientVal">25 °C</span></label>
+          <input id="ambientInput" type="range" min="15" max="40" value="25" />
+        </div>
+        <div class="ctrl-actions">
+          <button class="btn primary" id="runDriveBtn">Run Twin Sim</button>
+        </div>
+      </div>
+
+      <!-- Main Hero Grid: EV Car Stage + Live Instrument Cluster -->
+      <div class="hero-grid">
+        <div class="card car-stage-card">
+          <div class="card-head">
+            <div>
+              <h2>Live EV Powertrain &amp; Underfloor Cell Twin</h2>
+              <p class="muted" id="carStageCaption">Interactive telemetry synced to 1 Hz physical cell + Adaptive EKF twin</p>
+            </div>
+            <div class="playback-bar">
+              <button class="btn icon-btn" id="playPauseBtn" title="Play / Pause">▶ Play</button>
+              <select id="speedSelect" title="Playback Speed">
+                <option value="1">1× (Real-time)</option>
+                <option value="5">5×</option>
+                <option value="20" selected>20×</option>
+                <option value="60">60×</option>
+              </select>
+              <button class="btn ghost" id="jumpFaultBtn" title="Jump near 1200 s">Jump 1200s</button>
+            </div>
+          </div>
+
+          <div id="evCarStage" class="car-stage"></div>
+
+          <div class="scrubber-row">
+            <span class="mono" id="timeNowLabel">00:00 (0 s)</span>
+            <input id="timeScrubber" type="range" min="0" max="1499" value="0" />
+            <span class="mono" id="timeEndLabel">50:00 (3000 s)</span>
+          </div>
+        </div>
+
+        <div class="hud-column">
+          <div class="card hud-gauges">
+            <div class="gauge-row">
+              <div class="gauge-box">
+                <span class="gauge-label">Vehicle Speed</span>
+                <div class="gauge-val cyan" id="hudSpeed">0.0 <small>km/h</small></div>
+                <span class="gauge-sub" id="hudPower">0.0 kW pack load</span>
+              </div>
+              <div class="gauge-box">
+                <span class="gauge-label">Adaptive Twin SOC</span>
+                <div class="gauge-val emerald" id="hudSocAekf">90.0<small>%</small></div>
+                <span class="gauge-sub" id="hudSocTrue">True: 90.0% · CC: 75.0%</span>
+              </div>
+            </div>
+            <div class="gauge-row">
+              <div class="gauge-box">
+                <span class="gauge-label">Cell Temp / Twin</span>
+                <div class="gauge-val amber" id="hudTemp">25.0 <small>°C</small></div>
+                <span class="gauge-sub" id="hudTempTwin">Twin expected: 25.0 °C</span>
+              </div>
+              <div class="gauge-box">
+                <span class="gauge-label">Online R₀ Adaptation</span>
+                <div class="gauge-val violet" id="hudR0">45.0 <small>mΩ</small></div>
+                <span class="gauge-sub" id="hudR0True">True cell: -- mΩ</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card kpi-summary-card">
+            <h3>Estimator &amp; Fault Summary</h3>
+            <div class="mini-kpis">
+              <div class="mini-kpi">
+                <span>CC RMSE (&gt;10m)</span>
+                <strong id="kpiCcRmse">--%</strong>
+              </div>
+              <div class="mini-kpi">
+                <span>Std EKF RMSE</span>
+                <strong id="kpiEkfRmse">--%</strong>
+              </div>
+              <div class="mini-kpi">
+                <span>Adaptive EKF RMSE</span>
+                <strong class="emerald" id="kpiAekfRmse">--%</strong>
+              </div>
+              <div class="mini-kpi">
+                <span>Twin Alarm</span>
+                <strong id="kpiTwinAlarm">Nominal</strong>
+              </div>
+              <div class="mini-kpi">
+                <span>Fixed BMS Alarm</span>
+                <strong id="kpiFixedAlarm">None</strong>
+              </div>
+              <div class="mini-kpi">
+                <span>Detection Delay</span>
+                <strong id="kpiDelay">—</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Telemetry Charts Grid -->
+      <div class="charts-grid-2">
+        <div class="card chart-card">
+          <div class="card-head">
+            <h3>State of Charge Tracking (True vs. CC vs. EKF vs. Adaptive EKF)</h3>
+            <div class="legend-inline" id="legendSoc"></div>
+          </div>
+          <canvas id="chartSoc" width="640" height="240"></canvas>
+        </div>
+        <div class="card chart-card">
+          <div class="card-head">
+            <h3>Online Series Resistance R₀ &amp; Thermal Twin Tracking</h3>
+            <div class="legend-inline" id="legendTempR0"></div>
+          </div>
+          <canvas id="chartR0Temp" width="640" height="240"></canvas>
+        </div>
+        <div class="card chart-card">
+          <div class="card-head">
+            <h3>Twin Residuals vs. Condition Thresholds (Table 3.3)</h3>
+            <div class="legend-inline" id="legendResiduals"></div>
+          </div>
+          <canvas id="chartResiduals" width="640" height="220"></canvas>
+        </div>
+        <div class="card chart-card">
+          <div class="card-head">
+            <h3>Terminal Voltage &amp; Drive Current Profile</h3>
+            <div class="legend-inline" id="legendVI"></div>
+          </div>
+          <canvas id="chartVI" width="640" height="220"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODE 2: 5-AGENT CLOSED-LOOP PIPELINE -->
+    <section class="mode-panel" id="panel-agents">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Five-Agent Closed-Loop Architecture (Section 3.5)</h2>
+            <p class="muted">Live agent states synchronized to the current drive-cycle cursor (<span class="mono" id="agentTimeLabel">t = 0 s</span>)</p>
+          </div>
+          <button class="btn primary" id="downloadTraceBtn">Download Full Trace CSV</button>
+        </div>
+
+        <div class="agent-flow" id="agentFlowGrid">
+          <div class="agent-card" id="agentCard1">
+            <div class="agent-num">AGENT 01</div>
+            <h3>Monitoring Agent</h3>
+            <p class="agent-role">Range &amp; hard safety limits (V &gt; 4.25 / &lt; 2.80 V, T &gt; 60 °C)</p>
+            <div class="agent-val mono" id="ag1Val">V = -- V · T = -- °C</div>
+            <div class="agent-badge ok" id="ag1Status">Within safe range</div>
+          </div>
+          <div class="agent-arrow">→</div>
+          <div class="agent-card" id="agentCard2">
+            <div class="agent-num">AGENT 02</div>
+            <h3>Twin Estimation Agent</h3>
+            <p class="agent-role">Adaptive EKF [SOC, V₁, R₀] + Lumped Thermal Model</p>
+            <div class="agent-val mono" id="ag2Val">SOC = --% · R₀ = -- mΩ</div>
+            <div class="agent-badge info" id="ag2Status">T_twin = -- °C</div>
+          </div>
+          <div class="agent-arrow">→</div>
+          <div class="agent-card" id="agentCard3">
+            <div class="agent-num">AGENT 03</div>
+            <h3>Diagnosis Agent</h3>
+            <p class="agent-role">Smoothed moving-average residuals (post 600 s settle)</p>
+            <div class="agent-val mono" id="ag3Val">ΔT = -- °C · ΔV = -- mV</div>
+            <div class="agent-badge ok" id="ag3Status">Nominal</div>
+          </div>
+          <div class="agent-arrow">→</div>
+          <div class="agent-card" id="agentCard4">
+            <div class="agent-num">AGENT 04</div>
+            <h3>Health Agent</h3>
+            <p class="agent-role">ML partial-charge SOH &amp; power-law EOL forecast</p>
+            <div class="agent-val mono" id="ag4Val">SOH = 92% · EOL ~cyc 480</div>
+            <div class="agent-badge info">Active</div>
+          </div>
+          <div class="agent-arrow">→</div>
+          <div class="agent-card" id="agentCard5">
+            <div class="agent-num">AGENT 05</div>
+            <h3>Charging Agent</h3>
+            <p class="agent-role">SOH derating + 120 s thermal cap + fault throttle</p>
+            <div class="agent-val mono" id="ag5Val">Max Charge = -- A</div>
+            <div class="agent-badge ok" id="ag5Status">Normal allowance</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="charts-grid-2">
+        <div class="card">
+          <h3>Condition-Based Filtering Matrix (Table 3.3)</h3>
+          <table class="data-table" id="conditionTable">
+            <thead>
+              <tr>
+                <th>Check</th>
+                <th>Threshold Condition</th>
+                <th>Live Value</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="card">
+          <h3>Sampled Closed-Loop Decision Log</h3>
+          <div class="table-scroll">
+            <table class="data-table" id="agentLogTable">
+              <thead>
+                <tr>
+                  <th>Time (s)</th>
+                  <th>V (V)</th>
+                  <th>T (°C)</th>
+                  <th>Twin SOC</th>
+                  <th>R₀ (mΩ)</th>
+                  <th>ΔT (°C)</th>
+                  <th>Diagnosis</th>
+                  <th>Safe I (A)</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODE 3: AI HEALTH (SOH) & RUL FORECASTING -->
+    <section class="mode-panel" id="panel-health">
+      <div class="control-strip card">
+        <div class="ctrl-group">
+          <label for="sohModelSelect">ML Model</label>
+          <select id="sohModelSelect">
+            <option value="Linear regression">Linear regression</option>
+            <option value="Random forest">Random forest</option>
+            <option value="Neural network (MLP)">Neural network (MLP)</option>
+          </select>
+        </div>
+        <div class="ctrl-group">
+          <label for="rulCellSelect">Unseen Test Cell ID</label>
+          <select id="rulCellSelect"></select>
+        </div>
+        <div class="ctrl-group">
+          <label for="rulCutoffSelect">History Cutoff Cycle</label>
+          <select id="rulCutoffSelect">
+            <option value="200">200 cycles</option>
+            <option value="300" selected>300 cycles</option>
+            <option value="400">400 cycles</option>
+          </select>
+        </div>
+        <div class="ctrl-actions">
+          <button class="btn primary" id="refreshHealthBtn">Evaluate Models</button>
+        </div>
+      </div>
+
+      <div class="kpi-row-4">
+        <div class="card kpi-tile">
+          <span class="muted">Ageing Dataset</span>
+          <strong id="hlthSamples">6,480 samples</strong>
+          <small>60 train / 20 unseen test cells</small>
+        </div>
+        <div class="card kpi-tile">
+          <span class="muted">Selected Model RMSE</span>
+          <strong class="cyan" id="hlthRmse">-- pts</strong>
+          <small id="hlthR2">R² = --</small>
+        </div>
+        <div class="card kpi-tile">
+          <span class="muted">True EOL (85% SOH)</span>
+          <strong id="hlthTrueEol">Cycle --</strong>
+          <small>Simulated cell ground truth</small>
+        </div>
+        <div class="card kpi-tile">
+          <span class="muted">Forecast EOL &amp; Error</span>
+          <strong class="emerald" id="hlthPredEol">Cycle --</strong>
+          <small id="hlthEolErr">Error: -- cycles</small>
+        </div>
+      </div>
+
+      <div class="charts-grid-2">
+        <div class="card chart-card">
+          <div class="card-head">
+            <h3>Estimated vs. True SOH on 20 Unseen Cells (Fig. 4.2)</h3>
+          </div>
+          <canvas id="chartParity" width="640" height="270"></canvas>
+        </div>
+        <div class="card chart-card">
+          <div class="card-head">
+            <h3>RUL Trajectory Fit to 85% End-of-Life (Fig. 4.3)</h3>
+          </div>
+          <canvas id="chartRul" width="640" height="270"></canvas>
+        </div>
+      </div>
+
+      <div class="charts-grid-2">
+        <div class="card">
+          <h3>SOH Estimation Benchmark (Table 4.2)</h3>
+          <table class="data-table" id="sohTable">
+            <thead>
+              <tr><th>Model</th><th>MAE (% pts)</th><th>RMSE (% pts)</th><th>R²</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="card">
+          <h3>RUL Forecast Error vs. Cycle History (Table 4.3)</h3>
+          <table class="data-table" id="rulTable">
+            <thead>
+              <tr><th>Data Used Up To</th><th>Test Cells</th><th>Mean Abs Error</th><th>Median Abs Error</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODE 4: ADAPTIVE CHARGING BAY -->
+    <section class="mode-panel" id="panel-charging">
+      <div class="control-strip card">
+        <div class="ctrl-group">
+          <label for="chgAmbientSelect">Ambient Temperature</label>
+          <select id="chgAmbientSelect">
+            <option value="25">25 °C (Mild)</option>
+            <option value="35" selected>35 °C (Hot Summer)</option>
+            <option value="40">40 °C (Extreme Heat)</option>
+          </select>
+        </div>
+        <div class="ctrl-group">
+          <label for="chgSohInput">Aged Cell SOH: <span id="chgSohVal">85%</span></label>
+          <input id="chgSohInput" type="range" min="70" max="100" value="85" />
+        </div>
+        <div class="ctrl-group">
+          <label for="chgResInput">Resistance Factor: <span id="chgResVal">1.40×</span></label>
+          <input id="chgResInput" type="range" min="1.0" max="2.0" step="0.05" value="1.4" />
+        </div>
+        <div class="ctrl-group">
+          <label for="chgLimitInput">Temp Ceiling: <span id="chgLimitVal">42.0 °C</span></label>
+          <input id="chgLimitInput" type="range" min="38" max="46" step="0.5" value="42" />
+        </div>
+        <div class="ctrl-actions">
+          <button class="btn primary" id="runChargingBtn">Simulate Charge (10% → 80%)</button>
+        </div>
+      </div>
+
+      <div class="card charging-bay-card">
+        <div class="card-head">
+          <div>
+            <h2>DC Fast-Charging Bay Comparison (10% → 80% SOC)</h2>
+            <p class="muted">Fixed 3.75 A CC-CV vs. Digital Twin Health-Derated + 120 s Thermal Lookahead</p>
+          </div>
+          <div class="playback-bar">
+            <button class="btn icon-btn" id="chgPlayBtn">▶ Animate Charge</button>
+            <input id="chgScrubber" type="range" min="0" max="100" value="100" style="width: 160px;" />
+          </div>
+        </div>
+        <div id="chargingBayVisual" class="charging-bay-grid"></div>
+      </div>
+
+      <div class="charts-grid-2">
+        <div class="card chart-card">
+          <div class="card-head"><h3>Charging Current Profile (Fig. 4.5 top)</h3></div>
+          <canvas id="chartChgCurrent" width="640" height="240"></canvas>
+        </div>
+        <div class="card chart-card">
+          <div class="card-head"><h3>Cell Temperature vs. Limit (Fig. 4.5 bottom)</h3></div>
+          <canvas id="chartChgTemp" width="640" height="240"></canvas>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Ambient Temperature Trade-Off Summary (Table 4.5)</h3>
+        <table class="data-table" id="chargingTable">
+          <thead>
+            <tr><th>Ambient (°C)</th><th>Strategy</th><th>Charging Time (min)</th><th>Peak Temp. (°C)</th><th>Average Current (A)</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- MODE 5: FULL VALIDATION BENCHMARKS -->
+    <section class="mode-panel" id="panel-benchmarks">
+      <div class="charts-grid-2">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>30-Cycle SOC Estimation Benchmark (Table 4.1)</h3>
+              <p class="muted">True initial SOC 90%, deliberate wrong start 75%, ±15% R/C mismatch</p>
+            </div>
+            <button class="btn primary" id="runSocBenchBtn">Run 30 Cycles</button>
+          </div>
+          <table class="data-table" id="socBenchTable">
+            <thead>
+              <tr><th>Method</th><th>RMSE Full Run (% SOC)</th><th>RMSE After 10 min (% SOC)</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>Monte Carlo Fault Detection Benchmark (Table 4.4)</h3>
+              <p class="muted">20 runs per scenario · Fault injected at 1200 s</p>
+            </div>
+            <button class="btn primary" id="runFaultBenchBtn">Run Fault Suite</button>
+          </div>
+          <table class="data-table" id="faultBenchTable">
+            <thead>
+              <tr><th>Test Case</th><th>Twin Alarm (%)</th><th>Fixed Limit (%)</th><th>Median Delay (s)</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Project Implementations &amp; Methodology Notes</h3>
+        <p class="muted">
+          <strong>Implementation 1 (Preserved):</strong> Classic multipage Streamlit Engineering Dashboard located in
+          <code>first_implementation/streamlit_app.py</code>.
+          <strong>Implementation 2 (Active):</strong> Automotive EV Car Digital Twin Cockpit built on FastAPI + live interactive SVG/Canvas telemetry.
+          All results are generated on synthetic data from the 2.5 Ah lithium-ion cell mathematical twin; physical cell validation remains future work.
+        </p>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

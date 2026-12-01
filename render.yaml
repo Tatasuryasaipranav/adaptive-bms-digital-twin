@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: adaptive-bms-ev-cockpit
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn second_implementation.server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/overview
+
+  - type: web
+    name: adaptive-bms-streamlit-v1
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: streamlit run first_implementation/streamlit_app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true
