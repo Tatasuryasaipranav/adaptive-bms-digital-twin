@@ -1,0 +1,10 @@
+first_implementation/
+tests/
+*.docx
+.git/
+.pytest_cache/
+__pycache__/
+Dockerfile
+render.yaml
+railway.toml
+Procfile

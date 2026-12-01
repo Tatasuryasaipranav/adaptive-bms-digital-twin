@@ -291,13 +291,7 @@ def get_health_rul(
     ds, soh_bench, rul_bench = _cached_ageing_bundle(seed)
     chosen_model = model_name if model_name in soh_bench.test_predictions else soh_bench.best_model_name
 
-    eligible = ds.cell_params_df[
-        (ds.cell_params_df["split"] == "test")
-        & (ds.cell_params_df["true_eol_cycle"] > 400.0)
-        & (ds.cell_params_df["true_eol_cycle"] <= 800.0)
-    ]["cell_id"].tolist()
-    if not eligible:
-        eligible = sorted(ds.test_df["cell_id"].unique().tolist())
+    eligible = ds.eligible_test_cells()
 
     chosen_cell = cell_id if (cell_id in eligible) else int(eligible[0])
     rul_res = forecast_rul(
@@ -315,7 +309,7 @@ def get_health_rul(
     return {
         "best_model": soh_bench.best_model_name,
         "selected_model": chosen_model,
-        "dataset_samples": int(len(ds.df)),
+        "dataset_samples": int(ds.n_total_samples),
         "soh_metrics": [
             {
                 "model": m.model_name,

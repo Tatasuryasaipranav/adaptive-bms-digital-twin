@@ -24,7 +24,7 @@ best_metric = next(m for m in soh_bench.metrics if m.model_name == soh_bench.bes
 rul_300 = next((r for r in rul_bench if r.data_used_up_to_cycle == 300), rul_bench[0])
 
 with st.container(horizontal=True):
-    st.metric("Dataset size", f"{len(dataset.df):,} samples", "80 cells × 81 cycles", border=True)
+    st.metric("Dataset size", f"{dataset.n_total_samples:,} samples", "80 cells × 81 cycles", border=True)
     st.metric("Best SOH model", soh_bench.best_model_name, f"RMSE {best_metric.rmse:.2f} pts", border=True)
     st.metric("Unseen test R²", f"{best_metric.r2:.4f}", f"MAE {best_metric.mae:.2f} pts", border=True)
     st.metric(
@@ -101,13 +101,7 @@ with tab_soh:
             )
 
 with tab_rul:
-    eligible_cells = dataset.cell_params_df[
-        (dataset.cell_params_df["split"] == "test")
-        & (dataset.cell_params_df["true_eol_cycle"] > 400.0)
-        & (dataset.cell_params_df["true_eol_cycle"] <= 800.0)
-    ]["cell_id"].tolist()
-    if not eligible_cells:
-        eligible_cells = sorted(dataset.test_df["cell_id"].unique().tolist())
+    eligible_cells = dataset.eligible_test_cells()
 
     col_ctl, col_tbl = st.columns([1.1, 1.0])
     with col_ctl:
@@ -201,7 +195,7 @@ with tab_data:
         st.subheader("Sample partial-charge features from unseen test cells")
         display_cols = ["cell_id", "cycle", "soh_true_pct", *FEATURE_COLUMNS]
         st.dataframe(
-            dataset.test_df[display_cols].head(50),
+            pd.DataFrame(dataset.test_sample_rows(limit=50))[display_cols],
             hide_index=True,
             width="stretch",
             alt="Extracted partial-charge features and true SOH values",

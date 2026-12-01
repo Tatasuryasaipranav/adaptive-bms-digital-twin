@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-import pandas as pd
 from scipy.optimize import curve_fit
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import LinearRegression
@@ -28,12 +27,42 @@ FEATURE_COLUMNS = [
 
 @dataclass
 class AgeingDataset:
-    """Synthetic ageing dataset covering 80 cells over 800 cycles."""
+    """Synthetic ageing dataset covering 80 cells over 800 cycles (pure NumPy, zero pandas overhead)."""
 
-    df: pd.DataFrame
-    train_df: pd.DataFrame
-    test_df: pd.DataFrame
-    cell_params_df: pd.DataFrame
+    n_total_samples: int
+    x_train: np.ndarray
+    y_train: np.ndarray
+    x_test: np.ndarray
+    y_test: np.ndarray
+    test_cell_id: np.ndarray
+    test_cycle: np.ndarray
+    cell_meta: dict[int, dict[str, float | int | str]]
+
+    def eligible_test_cells(self) -> list[int]:
+        """Return test cell IDs whose true 85% EOL lies in (400, 800] cycles."""
+        eligible = [
+            int(cid)
+            for cid, meta in self.cell_meta.items()
+            if meta["split"] == "test" and 400.0 < float(meta["true_eol_cycle"]) <= 800.0
+        ]
+        if eligible:
+            return sorted(eligible)
+        return sorted({int(c) for c in self.test_cell_id.tolist()})
+
+    def test_sample_rows(self, limit: int = 50) -> list[dict[str, float | int]]:
+        """Return sample test rows as dictionaries for tabular display."""
+        count = min(limit, len(self.y_test))
+        rows: list[dict[str, float | int]] = []
+        for idx in range(count):
+            row: dict[str, float | int] = {
+                "cell_id": int(self.test_cell_id[idx]),
+                "cycle": int(self.test_cycle[idx]),
+                "soh_true_pct": float(self.y_test[idx]),
+            }
+            for f_idx, col in enumerate(FEATURE_COLUMNS):
+                row[col] = float(self.x_test[idx, f_idx])
+            rows.append(row)
+        return rows
 
 
 @dataclass
@@ -116,8 +145,8 @@ def extract_partial_charge_features(
     ocv_model = ocv_model or OCVModel()
     rng = rng or np.random.default_rng(0)
 
-    dt = 5.0  # 5-second integration with linear crossing interpolation for speed + sub-second precision
-    i_chg = -abs(charge_current_a)  # negative = charging (discharge > 0)
+    dt = 5.0
+    i_chg = -abs(charge_current_a)
     soc = float(start_soc)
     v1 = 0.0
     temp = float(ambient_temp_c)
@@ -125,7 +154,6 @@ def extract_partial_charge_features(
     q_as = 3600.0 * q_present_ah
     ocv_scalar = ocv_model.ocv_scalar
 
-    # Initial voltage step at start of CC charge
     v_rest = ocv_scalar(soc)
     v_step = v_rest - v1 - r0_ohm * i_chg + float(rng.normal(0.0, 0.0025))
     r_step_ohm = (v_step - v_rest) / abs(i_chg)
@@ -193,8 +221,13 @@ def generate_ageing_dataset(
     ocv_model = OCVModel(nominal.ocv_min_v, nominal.ocv_max_v)
 
     cycles = np.arange(0, max_cycles + 1, cycle_step, dtype=int)
-    rows: list[dict[str, float | int | str]] = []
-    cell_rows: list[dict[str, float | int | str]] = []
+    x_train_list: list[list[float]] = []
+    y_train_list: list[float] = []
+    x_test_list: list[list[float]] = []
+    y_test_list: list[float] = []
+    test_cell_ids: list[int] = []
+    test_cycles: list[int] = []
+    cell_meta: dict[int, dict[str, float | int | str]] = {}
 
     for cell_id in range(n_cells):
         alpha = float(rng.uniform(0.10, 0.22))
@@ -206,19 +239,16 @@ def generate_ageing_dataset(
         split = "train" if cell_id < train_cells else "test"
         eol_true = true_eol_from_params(alpha, beta, eol_soh=85.0)
 
-        cell_rows.append(
-            {
-                "cell_id": cell_id,
-                "split": split,
-                "alpha": alpha,
-                "beta": beta,
-                "true_eol_cycle": eol_true,
-            }
-        )
+        cell_meta[cell_id] = {
+            "cell_id": cell_id,
+            "split": split,
+            "alpha": alpha,
+            "beta": beta,
+            "true_eol_cycle": eol_true,
+        }
 
         for cyc in cycles:
-            soh_true = float(soh_degradation_law(cyc, alpha, beta))
-            soh_true = float(np.clip(soh_true, 55.0, 100.0))
+            soh_true = float(np.clip(float(soh_degradation_law(cyc, alpha, beta)), 55.0, 100.0))
             q_present = nominal.q_ah * (soh_true / 100.0)
             fade_frac = max(0.0, 1.0 - soh_true / 100.0)
             r0_curr = r0_base * (1.0 + r_growth_gain * fade_frac)
@@ -235,24 +265,27 @@ def generate_ageing_dataset(
                 ocv_model=ocv_model,
                 rng=rng,
             )
+            vec = [feats[c] for c in FEATURE_COLUMNS]
 
-            rows.append(
-                {
-                    "cell_id": cell_id,
-                    "split": split,
-                    "cycle": int(cyc),
-                    "soh_true_pct": soh_true,
-                    "r0_ohm": r0_curr,
-                    **feats,
-                }
-            )
+            if split == "train":
+                x_train_list.append(vec)
+                y_train_list.append(soh_true)
+            else:
+                x_test_list.append(vec)
+                y_test_list.append(soh_true)
+                test_cell_ids.append(cell_id)
+                test_cycles.append(int(cyc))
 
-    df = pd.DataFrame(rows)
-    train_df = df[df["split"] == "train"].reset_index(drop=True)
-    test_df = df[df["split"] == "test"].reset_index(drop=True)
-    cell_params_df = pd.DataFrame(cell_rows)
-
-    return AgeingDataset(df=df, train_df=train_df, test_df=test_df, cell_params_df=cell_params_df)
+    return AgeingDataset(
+        n_total_samples=len(y_train_list) + len(y_test_list),
+        x_train=np.asarray(x_train_list, dtype=float),
+        y_train=np.asarray(y_train_list, dtype=float),
+        x_test=np.asarray(x_test_list, dtype=float),
+        y_test=np.asarray(y_test_list, dtype=float),
+        test_cell_id=np.asarray(test_cell_ids, dtype=int),
+        test_cycle=np.asarray(test_cycles, dtype=int),
+        cell_meta=cell_meta,
+    )
 
 
 def train_and_evaluate_soh_models(
@@ -260,17 +293,17 @@ def train_and_evaluate_soh_models(
     seed: int = 42,
 ) -> SOHBenchmarkResult:
     """Train Linear Regression, Random Forest, and MLP on 60 cells and evaluate on 20 unseen cells."""
-    x_train = dataset.train_df[FEATURE_COLUMNS].to_numpy(dtype=float)
-    y_train = dataset.train_df["soh_true_pct"].to_numpy(dtype=float)
-    x_test = dataset.test_df[FEATURE_COLUMNS].to_numpy(dtype=float)
-    y_test = dataset.test_df["soh_true_pct"].to_numpy(dtype=float)
+    x_train = dataset.x_train
+    y_train = dataset.y_train
+    x_test = dataset.x_test
+    y_test = dataset.y_test
 
     models: dict[str, object] = {
         "Linear regression": Pipeline(
             [("scaler", StandardScaler()), ("model", LinearRegression())]
         ),
         "Random forest": RandomForestRegressor(
-            n_estimators=120, max_depth=14, min_samples_leaf=3, random_state=seed, n_jobs=-1
+            n_estimators=60, max_depth=14, min_samples_leaf=3, random_state=seed, n_jobs=1
         ),
         "Neural network (MLP)": Pipeline(
             [
@@ -324,19 +357,19 @@ def forecast_rul(
 ) -> RULForecastResult:
     """Fit Eq. (3.8) to estimated SOH up to cutoff_cycle and forecast 85% SOH EOL."""
     model_key = model_name or soh_benchmark.best_model_name
-    test_df = dataset.test_df.copy()
-    test_df["soh_est_pct"] = soh_benchmark.test_predictions[model_key]
+    preds = soh_benchmark.test_predictions[model_key]
 
-    cell_df = test_df[test_df["cell_id"] == cell_id].sort_values("cycle")
-    obs_df = cell_df[cell_df["cycle"] <= cutoff_cycle]
+    mask = (dataset.test_cell_id == cell_id) & (dataset.test_cycle <= cutoff_cycle)
+    cycles_obs = dataset.test_cycle[mask].astype(float)
+    soh_obs = preds[mask].astype(float)
+    order = np.argsort(cycles_obs)
+    cycles_obs = cycles_obs[order]
+    soh_obs = soh_obs[order]
 
-    cycles_obs = obs_df["cycle"].to_numpy(dtype=float)
-    soh_obs = obs_df["soh_est_pct"].to_numpy(dtype=float)
-
-    cell_meta = dataset.cell_params_df[dataset.cell_params_df["cell_id"] == cell_id].iloc[0]
-    alpha_true = float(cell_meta["alpha"])
-    beta_true = float(cell_meta["beta"])
-    true_eol_raw = float(cell_meta["true_eol_cycle"])
+    meta = dataset.cell_meta[cell_id]
+    alpha_true = float(meta["alpha"])
+    beta_true = float(meta["beta"])
+    true_eol_raw = float(meta["true_eol_cycle"])
     true_eol = true_eol_raw if 0.0 < true_eol_raw <= 1200.0 else None
 
     try:
@@ -388,15 +421,7 @@ def evaluate_rul_benchmark(
     model_name: str | None = None,
 ) -> list[RULBenchmarkRow]:
     """Evaluate RUL forecast error across test cells with EOL in (400, 800] (Table 4.3)."""
-    eligible = dataset.cell_params_df[
-        (dataset.cell_params_df["split"] == "test")
-        & (dataset.cell_params_df["true_eol_cycle"] > 400.0)
-        & (dataset.cell_params_df["true_eol_cycle"] <= 800.0)
-    ]
-    cell_ids = [int(c) for c in eligible["cell_id"].tolist()]
-    if not cell_ids:
-        cell_ids = [int(c) for c in dataset.test_df["cell_id"].unique()]
-
+    cell_ids = dataset.eligible_test_cells()
     rows: list[RULBenchmarkRow] = []
     for cutoff in cutoffs:
         errs = []

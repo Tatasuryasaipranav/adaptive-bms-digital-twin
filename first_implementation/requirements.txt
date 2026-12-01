@@ -1,0 +1,4 @@
+-r ../requirements.txt
+streamlit>=1.66
+pandas>=2.2
+altair>=5.0

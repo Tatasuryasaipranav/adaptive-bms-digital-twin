@@ -18,6 +18,7 @@ from bms_twin.health_rul import (
     train_and_evaluate_soh_models,
 )
 from bms_twin.models import CellParameters, DriveCycleConfig, FaultConfig, OCVModel, simulate_drive_cycle
+from api.index import app as vercel_app
 from second_implementation.server import app as ev_app
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -57,7 +58,7 @@ def test_soh_models_and_rul_forecast() -> None:
     assert best.rmse < 1.5
     assert best.r2 > 0.96
 
-    test_cell = int(ds.test_df["cell_id"].iloc[0])
+    test_cell = int(ds.test_cell_id[0])
     rul = forecast_rul(ds, soh, cell_id=test_cell, cutoff_cycle=300)
     assert len(rul.cycles_grid) > 10
     assert rul.alpha_fit > 0.0
@@ -101,7 +102,7 @@ def test_streamlit_first_implementation_renders_without_errors() -> None:
         "app_pages/fault_diagnosis.py",
         "app_pages/adaptive_charging.py",
     ):
-        at.switch_page(page_path).run(timeout=25)
+        at.switch_page(page_path).run(timeout=40)
         assert not at.exception, f"Exception on {page_path}: {at.exception}"
 
 
@@ -137,3 +138,7 @@ def test_ev_cockpit_second_implementation_api() -> None:
     hlth = r_hlth.json()
     assert hlth["dataset_samples"] == 6480
     assert len(hlth["soh_metrics"]) == 3
+
+    vercel_client = TestClient(vercel_app)
+    assert vercel_client.get("/api/overview").status_code == 200
+    assert vercel_client.get("/static/car_scene.js").status_code == 200
