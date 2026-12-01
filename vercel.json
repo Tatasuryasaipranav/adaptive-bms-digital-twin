@@ -5,11 +5,5 @@
       "maxDuration": 30,
       "includeFiles": "{bms_twin,second_implementation}/**"
     }
-  },
-  "rewrites": [
-    {
-      "source": "/(.*)",
-      "destination": "/api/index.py"
-    }
-  ]
+  }
 }
