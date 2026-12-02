@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Production EV BMS Digital Twin · Real NASA &amp; EPA Studio</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">BMS·PRO</div>
+        <div>
+          <h1>Production EV BMS Digital Twin Studio</h1>
+          <p class="subtitle">2-RC Arrhenius + Hysteresis Pack Twin · NASA PCoE Lab Data · EPA Schedules (Local Dry-Test Only)</p>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" id="navTabs">
+        <button class="nav-btn active" data-tab="pack">Real EV Pack Twin</button>
+        <button class="nav-btn" data-tab="drytest">NASA Lab Dry-Test</button>
+        <button class="nav-btn" data-tab="realml">Real SOH &amp; RUL Lab</button>
+        <button class="nav-btn" data-tab="classifier">Fault Classifier</button>
+        <button class="nav-btn" data-tab="spec">Automotive Spec</button>
+      </nav>
+
+      <div class="status-group">
+        <span class="local-badge">LOCAL STAGING · NOT DEPLOYED</span>
+        <div class="clf-pill ok" id="topClfPill">
+          <span class="dot"></span>
+          <span id="topClfText">Nominal (100%)</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- TAB 1: REAL EV PACK TWIN -->
+    <section class="tab-panel active" id="tab-pack">
+      <div class="card controls-grid">
+        <div class="field">
+          <label for="vehSelect">OEM Electric Vehicle</label>
+          <select id="vehSelect"></select>
+        </div>
+        <div class="field">
+          <label for="cycleSelect">EPA Drive Schedule</label>
+          <select id="cycleSelect"></select>
+        </div>
+        <div class="field">
+          <label for="balSelect">Cell Balancing</label>
+          <select id="balSelect">
+            <option value="active" selected>Active Redistribution (2.5 A)</option>
+            <option value="passive">Passive Bleed (120 mA)</option>
+            <option value="off">Balancing Off</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="packFaultSelect">Fault Scenario</label>
+          <select id="packFaultSelect">
+            <option value="none">Nominal (Healthy Pack)</option>
+            <option value="internal_short">Cell #7 Internal Short (t = 250 s)</option>
+            <option value="cooling_failure">Coolant Pump Failure -80% (t = 250 s)</option>
+            <option value="voltage_bias">Cell #7 Voltage Tap Bias +65 mV</option>
+            <option value="current_drift">HV Hall Current Sensor Drift (+0.25 A/cell)</option>
+            <option value="weak_cell_imbalance">Weak / Aged Cell #7 Imbalance</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="ambRange">Ambient: <strong id="ambOut">25 °C</strong></label>
+          <input id="ambRange" type="range" min="-10" max="45" value="25" />
+        </div>
+        <div class="field">
+          <label for="gradeRange">Road Grade: <strong id="gradeOut">0%</strong></label>
+          <input id="gradeRange" type="range" min="-6" max="8" step="0.5" value="0" />
+        </div>
+        <div class="field">
+          <label for="estSocRange">EKF Start SOC: <strong id="estSocOut">68%</strong> (True 82%)</label>
+          <input id="estSocRange" type="range" min="35" max="95" value="68" />
+        </div>
+        <div class="field btn-field">
+          <button class="btn primary" id="runPackBtn">Run Vehicle Twin</button>
+        </div>
+      </div>
+
+      <div class="pack-hero">
+        <div class="card stage-card">
+          <div class="card-head">
+            <div>
+              <h2 id="vehTitle">2022 Tesla Model 3 Long Range AWD · 96S46P</h2>
+              <p class="muted" id="vehSub">EPA US06 · Longitudinal vehicle dynamics + 12-cell series monitoring string</p>
+            </div>
+            <div class="play-controls">
+              <button class="btn" id="packPlayBtn">⏸ Pause</button>
+              <select id="packSpeedSel">
+                <option value="1">1×</option>
+                <option value="4" selected>4×</option>
+                <option value="12">12×</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="packVisualStage" class="pack-stage"></div>
+
+          <div class="scrubber">
+            <span class="mono" id="packTimeNow">0 s</span>
+            <input id="packScrubber" type="range" min="0" max="299" value="0" />
+            <span class="mono" id="packTimeMax">600 s</span>
+          </div>
+        </div>
+
+        <div class="pack-side">
+          <div class="card kpi-grid-2">
+            <div class="kpi-box">
+              <span>Speed / Pack Power</span>
+              <strong class="cyan" id="pKpiSpeed">0 km/h</strong>
+              <small id="pKpiPower">0.0 kW · 0 V</small>
+            </div>
+            <div class="kpi-box">
+              <span>4-State 2-RC EKF SOC</span>
+              <strong class="emerald" id="pKpiSoc">82.0%</strong>
+              <small id="pKpiSocSub">True min: --% · CC: --%</small>
+            </div>
+            <div class="kpi-box">
+              <span>Arrhenius R₀_ref / Eff(T)</span>
+              <strong class="violet" id="pKpiR0">-- mΩ</strong>
+              <small id="pKpiR0Sub">True ref: -- mΩ</small>
+            </div>
+            <div class="kpi-box">
+              <span>Cell Spread ΔV / ΔSOC</span>
+              <strong class="amber" id="pKpiSpread">-- mV</strong>
+              <small id="pKpiSpreadSub">Peak temp: -- °C</small>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Drive Efficiency &amp; Validation Metrics</h3>
+            <div class="mini-stats">
+              <div><span>Distance</span><strong id="mDist">-- km</strong></div>
+              <div><span>Consumption</span><strong id="mWhKm">-- Wh/km</strong></div>
+              <div><span>2-RC EKF RMSE</span><strong class="emerald" id="mEkfRmse">--%</strong></div>
+              <div><span>Coulomb RMSE</span><strong class="amber" id="mCcRmse">--%</strong></div>
+              <div><span>Classifier Verdict</span><strong id="mClfClass">Nominal</strong></div>
+              <div><span>Confidence / Severity</span><strong id="mClfConf">--%</strong></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="charts-2col">
+        <div class="card chart-wrap">
+          <div class="card-head">
+            <h3>EPA Speed Profile (km/h) &amp; Pack Power (kW)</h3>
+            <div class="legend" id="legPackPower"></div>
+          </div>
+          <canvas id="cPackPower" width="640" height="220"></canvas>
+        </div>
+        <div class="card chart-wrap">
+          <div class="card-head">
+            <h3>Weakest-Cell SOC: True vs. 2-RC Adaptive EKF vs. Coulomb Counting</h3>
+            <div class="legend" id="legPackSoc"></div>
+          </div>
+          <canvas id="cPackSoc" width="640" height="220"></canvas>
+        </div>
+        <div class="card chart-wrap">
+          <div class="card-head">
+            <h3>Arrhenius R₀_ref Convergence &amp; Thermal Twin Tracking</h3>
+            <div class="legend" id="legPackThermal"></div>
+          </div>
+          <canvas id="cPackThermal" width="640" height="210"></canvas>
+        </div>
+        <div class="card chart-wrap">
+          <div class="card-head">
+            <h3>Pack Cell Spread (mV) &amp; Multi-Residual Signatures</h3>
+            <div class="legend" id="legPackRes"></div>
+          </div>
+          <canvas id="cPackRes" width="640" height="210"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: REAL NASA LAB DRY-TEST & CSV UPLOAD -->
+    <section class="tab-panel" id="tab-drytest">
+      <div class="card controls-grid">
+        <div class="field">
+          <label for="nasaCellSel">Real NASA PCoE Cell</label>
+          <select id="nasaCellSel">
+            <option value="B0005">NASA B0005 (18650 LiCoO2 · 2.0 Ah)</option>
+            <option value="B0006">NASA B0006 (18650 LiCoO2 · 2.0 Ah)</option>
+            <option value="B0007">NASA B0007 (18650 LiCoO2 · 2.0 Ah)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="nasaCycleSel">Lab Aging Cycle</label>
+          <select id="nasaCycleSel"></select>
+        </div>
+        <div class="field">
+          <label for="nasaModeSel">Cycle Segment</label>
+          <select id="nasaModeSel">
+            <option value="discharge" selected>2.0 A Constant-Current Discharge</option>
+            <option value="charge">1.5 A CC-CV Charge</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="nasaWrongSoc">Wrong EKF Start SOC: <strong id="nasaWrongSocOut">72%</strong></label>
+          <input id="nasaWrongSoc" type="range" min="35" max="95" value="72" />
+        </div>
+        <div class="field btn-field">
+          <button class="btn primary" id="runNasaDryBtn">Run NASA Dry-Test</button>
+        </div>
+      </div>
+
+      <div class="card upload-bar">
+        <div>
+          <h3>Custom Car / Lab CSV Dry-Test Replay</h3>
+          <p class="muted">Upload any real battery log CSV with columns <code>time, voltage, current, temperature</code> to identify 2-RC parameters &amp; run the 4-state EKF.</p>
+        </div>
+        <div class="upload-inputs">
+          <input type="file" id="csvFileInput" accept=".csv" />
+          <input type="number" id="csvCapInput" value="2.0" step="0.1" min="0.5" max="200" title="Cell capacity (Ah)" />
+          <button class="btn" id="runCsvBtn">Dry-Test Uploaded CSV</button>
+        </div>
+      </div>
+
+      <div class="kpi-4">
+        <div class="card kpi-box">
+          <span>Measured Cycle Capacity / SOH</span>
+          <strong id="dryCap">-- Ah</strong>
+          <small id="drySoh">SOH: --%</small>
+        </div>
+        <div class="card kpi-box">
+          <span>Identified 2-RC Parameters</span>
+          <strong class="cyan" id="dryR0">R₀ = -- mΩ</strong>
+          <small id="dryRcDetail">R₁=-- mΩ · R₂=-- mΩ</small>
+        </div>
+        <div class="card kpi-box">
+          <span>2-RC Voltage Fit RMSE</span>
+          <strong class="violet" id="dryVoltRmse">-- mV</strong>
+          <small id="dryEkfVolt">EKF Innovation RMSE: -- mV</small>
+        </div>
+        <div class="card kpi-box">
+          <span>4-State EKF SOC RMSE (vs CC)</span>
+          <strong class="emerald" id="drySocRmse">--%</strong>
+          <small id="dryCcRmse">Coulomb Counting RMSE: --%</small>
+        </div>
+      </div>
+
+      <div class="charts-2col">
+        <div class="card chart-wrap">
+          <div class="card-head">
+            <h3>Real Measured Voltage vs. 2-RC Model &amp; EKF Prediction</h3>
+            <div class="legend" id="legDryVolt"></div>
+          </div>
+          <canvas id="cDryVolt" width="640" height="260"></canvas>
+        </div>
+        <div class="card chart-wrap">
+          <div class="card-head">
+            <h3>Real Ah SOC Reference vs. 4-State EKF Recovery</h3>
+            <div class="legend" id="legDrySoc"></div>
+          </div>
+          <canvas id="cDrySoc" width="640" height="260"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: REAL NASA SOH & RUL LAB -->
+    <section class="tab-panel" id="tab-realml">
+      <div class="card controls-grid">
+        <div class="field">
+          <label for="mlSplitSel">Cross-Cell Train → Dry-Test Split</label>
+          <select id="mlSplitSel">
+            <option value="B0005,B0007|B0006">Train: B0005 + B0007 → Dry-Test: B0006</option>
+            <option value="B0005,B0006|B0007">Train: B0005 + B0006 → Dry-Test: B0007</option>
+            <option value="B0006,B0007|B0005">Train: B0006 + B0007 → Dry-Test: B0005</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="mlModelSel">Model to Inspect</label>
+          <select id="mlModelSel">
+            <option value="Gradient boosting">Gradient boosting</option>
+            <option value="Extra trees">Extra trees</option>
+            <option value="Random forest">Random forest</option>
+            <option value="Ridge regression">Ridge regression</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="mlCutoffSel">RUL History Cutoff</label>
+          <select id="mlCutoffSel">
+            <option value="40">40 cycles</option>
+            <option value="60">60 cycles</option>
+            <option value="80" selected>80 cycles</option>
+            <option value="100">100 cycles</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="mlEolSel">EOL Threshold</label>
+          <select id="mlEolSel">
+            <option value="80">80% SOH</option>
+            <option value="75" selected>75% SOH</option>
+            <option value="70">70% SOH</option>
+          </select>
+        </div>
+        <div class="field btn-field">
+          <button class="btn primary" id="runRealMlBtn">Train &amp; Dry-Test on NASA</button>
+        </div>
+      </div>
+
+      <div class="kpi-4">
+        <div class="card kpi-box">
+          <span>Unseen Test Cell</span>
+          <strong id="mlTestCell">B0006</strong>
+          <small id="mlTrainCells">Trained on B0005, B0007</small>
+        </div>
+        <div class="card kpi-box">
+          <span>Real-Cell SOH RMSE</span>
+          <strong class="cyan" id="mlRmse">-- pts</strong>
+          <small id="mlR2">R² = -- · MAE = --</small>
+        </div>
+        <div class="card kpi-box">
+          <span>True NASA EOL Cycle</span>
+          <strong id="mlTrueEol">--</strong>
+          <small>First cycle crossing EOL threshold</small>
+        </div>
+        <div class="card kpi-box">
+          <span>RUL Forecast Cycle</span>
+          <strong class="emerald" id="mlPredEol">--</strong>
+          <small id="mlErrEol">Error: -- cycles</small>
+        </div>
+      </div>
+
+      <div class="charts-2col">
+        <div class="card chart-wrap">
+          <div class="card-head">
+            <h3>Real NASA SOH Trajectory: True vs. ML Dry-Test &amp; RUL Fit</h3>
+            <div class="legend" id="legRealSoh"></div>
+          </div>
+          <canvas id="cRealSoh" width="640" height="270"></canvas>
+        </div>
+        <div class="card chart-wrap">
+          <div class="card-head">
+            <h3>All 3 Real NASA Cells Capacity Degradation (B0005, B0006, B0007)</h3>
+            <div class="legend" id="legAllNasa"></div>
+          </div>
+          <canvas id="cAllNasa" width="640" height="270"></canvas>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Cross-Cell Unseen Dry-Test Model Benchmark (Real Partial-Charge Features Only)</h3>
+        <table class="data-table" id="realMlTable">
+          <thead>
+            <tr><th>Model</th><th>MAE (% pts)</th><th>RMSE (% pts)</th><th>R²</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 4: MULTI-CLASS FAULT CLASSIFIER -->
+    <section class="tab-panel" id="tab-classifier">
+      <div class="kpi-4">
+        <div class="card kpi-box">
+          <span>Classifier Architecture</span>
+          <strong>Random Forest</strong>
+          <small>6-class residual signature model</small>
+        </div>
+        <div class="card kpi-box">
+          <span>Hold-Out Accuracy</span>
+          <strong class="emerald" id="clfAcc">--%</strong>
+          <small id="clfF1">Macro F1: --%</small>
+        </div>
+        <div class="card kpi-box">
+          <span>Top Diagnostic Feature</span>
+          <strong class="cyan" id="clfTopFeat">--</strong>
+          <small>Ranked by Gini importance</small>
+        </div>
+        <div class="card kpi-box">
+          <span>Live Signature Test Verdict</span>
+          <strong class="amber" id="clfLiveVerdict">--</strong>
+          <small id="clfLiveConf">Confidence: --%</small>
+        </div>
+      </div>
+
+      <div class="charts-2col">
+        <div class="card">
+          <h3>Interactive Fault Signature Dry-Tester</h3>
+          <div class="sig-grid">
+            <div class="field"><label>Temp Residual (°C): <span id="sTOut">2.8</span></label><input id="sT" type="range" min="0" max="8" step="0.1" value="2.8" /></div>
+            <div class="field"><label>d(ΔT)/dt (°C/min): <span id="sDtOut">0.9</span></label><input id="sDt" type="range" min="-0.2" max="2.5" step="0.05" value="0.9" /></div>
+            <div class="field"><label>Volt Innov (mV): <span id="sVOut">7.5</span></label><input id="sV" type="range" min="0" max="70" step="0.5" value="7.5" /></div>
+            <div class="field"><label>SOC Divergence (%): <span id="sSOut">1.1</span></label><input id="sS" type="range" min="0" max="7" step="0.1" value="1.1" /></div>
+            <div class="field"><label>R₀ Ratio (×nom): <span id="sROut">1.1</span></label><input id="sR" type="range" min="0.8" max="2.2" step="0.05" value="1.1" /></div>
+            <div class="field"><label>Cell Spread ΔV (mV): <span id="sSpOut">58</span></label><input id="sSp" type="range" min="2" max="150" step="2" value="58" /></div>
+          </div>
+          <div class="preset-row">
+            <button class="btn" data-sig="0.15,0.01,1.8,0.2,1.0,10">Nominal</button>
+            <button class="btn" data-sig="3.4,1.1,8.2,1.3,1.1,64">Short Circuit</button>
+            <button class="btn" data-sig="2.9,0.45,2.1,0.25,1.0,14">Cooling Loss</button>
+            <button class="btn" data-sig="0.15,0.0,55,0.7,1.35,68">Volt Bias</button>
+            <button class="btn" data-sig="0.2,0.0,3.5,3.8,1.05,12">Current Drift</button>
+            <button class="btn" data-sig="0.5,0.08,12,0.9,1.78,88">Weak Cell</button>
+          </div>
+          <div id="probBars" class="prob-bars"></div>
+        </div>
+
+        <div class="card">
+          <h3>Hold-Out 6×6 Confusion Matrix</h3>
+          <div class="table-scroll">
+            <table class="data-table" id="confMatrixTable"></table>
+          </div>
+          <h3 style="margin-top:14px;">Feature Importances</h3>
+          <div id="featImpBars" class="prob-bars"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: AUTOMOTIVE SPEC & COMPARISON -->
+    <section class="tab-panel" id="tab-spec">
+      <div class="card">
+        <h2>Production Readiness Comparison: Prototypes (v1 &amp; v2) vs. Real-Car Studio (v3)</h2>
+        <table class="data-table">
+          <thead>
+            <tr><th>Subsystem</th><th>v1 / v2 (Educational Prototype)</th><th>v3 (This Local Production Studio)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Electrical Model</strong></td><td>1-RC ECM, fixed 25 °C params</td><td>2-RC Dual-Polarization + OCV Hysteresis + Chemistry-specific OCV (NMC / LFP / NASA LiCoO₂)</td></tr>
+            <tr><td><strong>Thermal Coupling</strong></td><td>Constant R₀, R₁</td><td>Arrhenius temperature scaling <code>R<sub>i</sub>(T) = R<sub>i,ref</sub> · exp[(E<sub>a</sub>/R)(1/T − 1/T<sub>ref</sub>)]</code> (−10 °C to +45 °C)</td></tr>
+            <tr><td><strong>State Estimation</strong></td><td>3-state EKF [SOC, V₁, R₀]</td><td>4-state EKF [SOC, V₁, V₂, R₀_ref] separating cold-soak resistance from true aging</td></tr>
+            <tr><td><strong>Pack Architecture</strong></td><td>Single 2.5 Ah cell</td><td>Real OEM 96S–198S EV packs (Model 3 / Model Y / Taycan 800V / e-tron) + 12-cell string + Active/Passive balancing</td></tr>
+            <tr><td><strong>Training &amp; Dry-Test Data</strong></td><td>Synthetic 2.5 Ah simulation</td><td>Real NASA Ames PCoE 18650 data (B0005, B0006, B0007 · 1.77M raw rows) + Official EPA UDDS, US06, HWFET, LA92 + CSV upload</td></tr>
+            <tr><td><strong>Fault Diagnosis</strong></td><td>Binary residual threshold alarm</td><td>6-class Random Forest fault signature classifier (Short, Cooling, V-Bias, I-Drift, Weak Cell) + severity</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
